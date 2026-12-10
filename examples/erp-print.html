@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>发货单打印（示例：老 ERP 页面）</title>
+<script src="http://localhost:8000/CLodopfuncs.js"></script>
+<script src="https://localhost:8443/CLodopfuncs.js"></script>
+</head>
+<body>
+<iframe src="http://192.168.1.20:8080/label/preview"></iframe>
+<iframe src="https://cdn.example.com/widget" allow="local-network-access"></iframe>
+<script>
+  // 菜鸟打印组件
+  var sock = new WebSocket("ws://127.0.0.1:13528");
+  var sock2 = new WebSocket('wss://localhost:13529', {targetAddressSpace: 'loopback'});
+  var dev = new WebSocket("ws://scale.factory.lan:9001");
+  // 身份证读卡器本地服务
+  $.ajax({url: "http://127.0.0.1:19196/readcard", type: "GET"});
+  fetch("http://192.168.1.50/api/status");
+  fetch("http://192.168.1.50/api/ok", {targetAddressSpace: 'local'});
+  fetch("http://127.0.0.1:5000/print", {method: 'POST', targetAddressSpace: 'local'});
+  navigator.permissions.query({name: 'local-network-access'}).then(function (r) { console.log(r.state); });
+</script>
+</body>
+</html>
