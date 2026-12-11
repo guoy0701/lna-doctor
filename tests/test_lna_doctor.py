@@ -119,7 +119,8 @@ class Scan(unittest.TestCase):
     def test_server_header_and_flags(self):
         self.assertIn("LN070", rule_set("add_header Access-Control-Allow-Private-Network true;", None, "nginx.conf"))
         self.assertIn("LN080", rule_set("打开 chrome://flags/#local-network-access-check 改成 Disabled", None, "README.md"))
-        self.assertIn("LN080", rule_set("chrome.exe --disable-features=LocalNetworkAccessChecks", None, "a.bat"))
+        self.assertIn("LN083", rule_set("chrome.exe --disable-features=LocalNetworkAccessChecks", None, "a.bat"))
+        self.assertNotIn("LN080", rule_set("chrome.exe --disable-features=LocalNetworkAccessChecks", None, "a.bat"))
         self.assertIn("LN081", rule_set("LocalNetworkAccessRestrictionsTemporaryOptOut", None, "a.reg"))
         self.assertIn("LN082", rule_set("LocalNetworkAccessRestrictionsEnabled", None, "a.reg"))
 
@@ -138,6 +139,7 @@ class Policy(unittest.TestCase):
         self.assertTrue(L.check_pattern("http://192.168.1.20:8080")[0])
         self.assertIn("所有网站", L.check_pattern("*")[1])
         self.assertFalse(L.check_pattern("https://")[0])
+        self.assertIn("http 和 https 都匹配", L.check_pattern("192.168.1.5:8080")[1])
 
     def test_reg_content(self):
         reg = L.build_reg(['https://a.example.com', 'x"y'], ["chrome", "edge"], "LoopbackNetworkAllowedForUrls", 3)
@@ -187,6 +189,27 @@ class Misc(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(ROOT, "lna_doctor.py"), "scan", EX, "--json"],
                            capture_output=True)
         self.assertIn(r.returncode, (1, 2))
+
+
+
+class Fixes1211(unittest.TestCase):
+    def test_ln050_local_page_to_local_iframe_not_checked(self):
+        src = '<iframe src="http://192.168.1.20:8080/label"></iframe>'
+        self.assertNotIn("LN050", rule_set(src, "http://192.168.1.10/erp", "a.html"))
+        self.assertIn("LN050", rule_set(src, "https://erp.example.com", "a.html"))
+        self.assertIn("LN050", rule_set('<iframe src="http://127.0.0.1:8000/x"></iframe>', "http://192.168.1.10/erp", "a.html"))
+
+    def test_ln011_no_internal_label(self):
+        fs = L.scan_text("a.js", 'const u = "http://127.0.0.1:8000/print";', None)
+        self.assertFalse(any("（other）" in f.advice for f in fs))
+
+    def test_skip_own_report(self):
+        import tempfile, os
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "r.md"), "w", encoding="utf-8") as fh:
+            fh.write("# lna-doctor 扫描报告\n\nchrome://flags/#local-network-access-check\n")
+        finds, n = L.scan_paths([d])
+        self.assertEqual((n, finds), (0, []))
 
 
 if __name__ == "__main__":

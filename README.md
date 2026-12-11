@@ -7,7 +7,7 @@
 - **改 `chrome://flags/#local-network-access-check` 为 Disabled、或下发临时豁免策略 `LocalNetworkAccessRestrictionsTemporaryOptOut`**：Chromium 源码写明临时策略 “will be removed after M163”，4 个相关 flags 的到期版本也是 163。按 Chromium 的 flag 到期规则，**Chrome 164（2027-03-02 稳定版）起这两条退路都没了**。
 - **服务器加 `Access-Control-Allow-Private-Network: true` 响应头**：这是旧的 PNA 方案，Google 官方指南写明已弃用、“was never enforced as a blocking requirement”，加了不解决问题。
 
-本工具做三件事：只读扫描你的前端代码、页面模板、服务器配置和运维脚本，逐条说清“这一处在 http/https 页面下会怎样、怎么改”；生成 Chrome/Edge 白名单策略 `.reg`（附撤销文件）；贴报错原话告诉你是不是这个问题。
+本工具有 4 个子命令：`scan` 只读扫描你的前端代码、页面模板、服务器配置和运维脚本，逐条说清“这一处在 http/https 页面下会怎样、怎么改”；`policy` 生成 Chrome/Edge 白名单策略 `.reg`（附撤销文件）；`explain` 贴报错原话告诉你是不是这个问题；`timeline` 按版本列出变化和截止日。
 
 纯 Python 3 标准库，一个文件，不改你的文件，不联网。
 
@@ -56,7 +56,8 @@ python lna_doctor.py explain "net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS"
 | LN050 / LN051 | 注意 / 提示 | iframe 访问本地地址没授权；`allow` / `Permissions-Policy` 里用旧名 |
 | LN060 | 注意 | Service Worker / Shared Worker 里访问本地地址（不能弹授权框） |
 | LN070 | 注意 | 服务器配置里 `Access-Control-Allow-Private-Network`（对 LNA 没用） |
-| LN080 | 注意 | 文档、脚本里改 `chrome://flags`、`--disable-features=LocalNetworkAccessChecks`（2027-03-02 起失效） |
+| LN080 | 注意 | 文档、脚本里改 `chrome://flags`（2027-03-02 起失效） |
+| LN083 | 注意 | 启动参数 `--disable-features=LocalNetworkAccessChecks`：命令行开关不在 flag 到期流程里，没有日期也没有保证 |
 | LN081 | 注意 | 依赖 `LocalNetworkAccessRestrictionsTemporaryOptOut`（2027-03-02 起失效） |
 | LN082 | 提示 | 还在设 `LocalNetworkAccessRestrictionsEnabled`（只在 138～144 有效） |
 
@@ -96,7 +97,7 @@ python lna_doctor.py policy --allow https://erp.example.com --allow "[*.]shop.ex
 | 164 | 2027-03-02 | 临时豁免策略失效；flags 默认失效（164、165 可用 `temporary-unexpire-flags-m163` 临时找回） |
 | 166 | 2027-03-30 | flags 彻底找不回 |
 
-另：第三方整理的 chromestatus 功能页写过“156 删除临时豁免策略”，但 Chromium 源码和企业策略表都写 M163 之后，本工具按源码。Edge 跟随 Chromium 同步（台湾有银行公告 Edge 143 起受影响）。
+另：Chromium 官方的 chromestatus 功能页写过“156 删除临时豁免策略”，和源码策略 yaml、企业策略表写的 M163 之后不一致，本工具按源码。Edge 跟随 Chromium 同步（台湾有银行公告 Edge 143 起受影响）。
 
 ## 依据
 

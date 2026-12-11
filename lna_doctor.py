@@ -20,7 +20,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 GUIDE = "https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access"
 BLOG = "https://developer.chrome.com/blog/local-network-access"
@@ -37,7 +37,7 @@ TIMELINE = [
     (145, "2026-02-10", "权限拆成 local-network（局域网）和 loopback-network（本机）两个，旧名 local-network-access 变成别名"),
     (146, "2026-03-10", "新增 LoopbackNetworkAllowedForUrls / LocalNetworkAllowedForUrls 等 4 条策略和 2 条辅助策略"),
     (147, "2026-04-07", "拦截扩到 WebSocket：网页连 ws://127.0.0.1、ws://localhost 的打印组件/读卡器控件从这一版开始集体出问题"),
-    (156, "2026-10-20", "chromestatus 功能页写这一版删除临时豁免策略（第三方整理），Chromium 源码和企业策略表写的是 M163 之后，以源码为准"),
+    (156, "2026-10-20", "Chromium 官方的 chromestatus 功能页写过这一版删除临时豁免策略，和源码策略 yaml、企业策略表写的 M163 之后不一致，以源码为准"),
     (163, "2027-02-16", "最后一个支持临时豁免策略的版本；chrome://flags 里 4 个 local-network-access-check* 开关的到期版本"),
     (164, "2027-03-02", "临时豁免策略失效；上面 4 个 flags 默认隐藏失效（164、165 两版还能先开 temporary-unexpire-flags-m163 临时找回）"),
     (166, "2027-03-30", "这 4 个 flags 彻底无法找回"),
@@ -63,7 +63,8 @@ RULES = {
     "LN051": "Permissions-Policy / allow 里用了旧名 local-network-access",
     "LN060": "Service Worker / Shared Worker 里访问本地地址，不能弹授权框",
     "LN070": "服务器加了 Access-Control-Allow-Private-Network 头，对 LNA 没用",
-    "LN080": "靠 chrome://flags 或启动参数关检查，2027-03-02（Chrome 164）起失效",
+    "LN080": "靠 chrome://flags 关检查，2027-03-02（Chrome 164）起失效",
+    "LN083": "靠启动参数 --disable-features 关检查，不在 flag 到期流程里，没有日期也没有保证",
     "LN081": "靠临时豁免策略 LocalNetworkAccessRestrictionsTemporaryOptOut，2027-03-02 起失效",
     "LN082": "旧策略 LocalNetworkAccessRestrictionsEnabled 只在 Chrome 138～144 有效",
 }
@@ -125,6 +126,10 @@ def addr_space(host):
     if ip in ipaddress.ip_network("fc00::/7") or ip in ipaddress.ip_network("fe80::/10"):
         return "local"
     return "public"
+
+
+# 地址空间从公网到本机越来越“私有”；只有访问比页面更私有的地址才受 LNA 管（local→local、loopback→任何都不查）
+SPACE_RANK = {"public": 0, "unknown": 0, "local": 1, "loopback": 2}
 
 
 def is_ip_literal(host):
@@ -237,7 +242,8 @@ def scan_text(path, src, page=None, page_space_override=None):
     # iframe 指向本地地址（文档类文件只查下面的“过时修法”）
     for m in ([] if is_doc else IFRAME_SRC_RE.finditer(src)):
         u = urlsplit(m.group(1))
-        if u.hostname and addr_space(u.hostname) in ("loopback", "local"):
+        tsp = addr_space(u.hostname) if u.hostname else ""
+        if tsp in ("loopback", "local") and not (pinfo and SPACE_RANK[tsp] <= SPACE_RANK[pinfo[1]]):
             add("LN050", "注意", m.start(),
                 "跨源 iframe 默认没有本地网络权限：父页面要写 <iframe allow=\"local-network; loopback-network\">，"
                 "或在父页面响应头里写 Permissions-Policy: local-network=(self \"https://子页面源\"), loopback-network=(...)。")
@@ -296,7 +302,7 @@ def scan_text(path, src, page=None, page_space_override=None):
                     f"企业电脑可下发白名单免弹窗。{comp}")
         else:
             add("LN011", "注意", pos,
-                f"访问 {sp} 地址（{kind}）。页面若是 http://（含 http://内网IP），Chrome 142+ 会自动拒绝；"
+                f"访问 {sp} 地址{'' if kind == 'other' else '（' + kind + '）'}。页面若是 http://（含 http://内网IP），Chrome 142+ 会自动拒绝；"
                 f"若是 https，首次弹“{perm}”授权。用 --page 指定页面网址可给出确定结论。{comp}")
 
         http_page = bool(pinfo and pinfo[0] == "http")  # http 页面没有混合内容问题，只看 LN010
@@ -344,8 +350,14 @@ def scan_text(path, src, page=None, page_space_override=None):
         add("LN070", "注意", m.start(), "Private-Network 预检头是旧的 PNA 方案，Google 指南写明已弃用、从未作为拦截条件；"
                                         "加了不能解除 LNA 拦截。真正要做的是页面 https + 用户授权或企业白名单。")
     for m in FLAG_RE.finditer(src):
-        add("LN080", "注意", m.start(), "这 4 个 flags 的到期版本是 Chrome 163，按 Chromium flag 到期规则 164（2027-03-02 稳定版）起默认失效。"
-                                        "改用企业白名单：python lna_doctor.py policy --allow <你的网址>。")
+        a0 = src.rfind("\n", 0, m.start()) + 1
+        if re.search(r"--(?:disable|enable)-features\s*=\s*[\w,]*$", src[a0:m.start()]):
+            add("LN083", "注意", m.start(), "这是命令行开关，不是 chrome://flags：Chromium 的 flag 到期规则（docs/flag_expiry.md）写明"
+                                            "不管命令行开关、对它们“no guarantees”，没有到期日，背后的功能开关代码一删就悄悄失效。"
+                                            "改用企业白名单：python lna_doctor.py policy --allow <你的网址>。")
+        else:
+            add("LN080", "注意", m.start(), "这 4 个 flags 的到期版本是 Chrome 163，按 Chromium flag 到期规则 164（2027-03-02 稳定版）起默认失效。"
+                                            "改用企业白名单：python lna_doctor.py policy --allow <你的网址>。")
     for m in OPTOUT_RE.finditer(src):
         add("LN081", "注意", m.start(), "Chromium 源码写明该策略“will be removed after M163”，2027-03-02 起不再生效；"
                                         "迁到 LocalNetworkAccessAllowedForUrls（139+）或 LoopbackNetworkAllowedForUrls（146+）。")
@@ -393,6 +405,8 @@ def scan_paths(paths, page=None, page_space=None):
             src = read_text(f)
             if src is None:
                 continue
+            if src.lstrip("\ufeff").startswith("# lna-doctor 扫描报告"):
+                continue  # 本工具自己生成的报告，不重复扫
             n += 1
             finds.extend(scan_text(f, src, page, page_space))
     finds.sort(key=lambda x: (-SEV_ORDER[x.sev], x.file, x.line))
@@ -410,7 +424,8 @@ def render_text(finds, nfiles, page):
         lines.append(f"\n[{f.sev}] {f.rule} {RULES.get(f.rule, '')}\n  {f.file}:{f.line}  {f.text}\n  → {f.advice}")
     days = (DEADLINE - dt.date.today()).days
     if days > 0:
-        lines.append(f"\n提醒：改 chrome://flags 和临时豁免策略这两条退路，{DEADLINE}（Chrome 164）起失效，还剩 {days} 天。")
+        lines.append(f"\n提醒：改 chrome://flags 和临时豁免策略这两条退路，{DEADLINE}（Chrome 164）起失效，还剩 {days} 天；"
+                     "启动参数 --disable-features 没有到期日也没有任何保证，随时可能失效。")
     return "\n".join(lines)
 
 
@@ -447,7 +462,7 @@ def check_pattern(p):
     host = m.group("host")
     if m.group("path") and m.group("path") not in ("/", "/*"):
         return True, "路径部分对来源匹配没有意义（权限按“源”算），建议去掉"
-    if host.startswith("[*.]") and m.group("scheme") is None:
+    if m.group("scheme") is None and host != "*":
         return True, "不写协议则 http 和 https 都匹配"
     if m.group("scheme") == "http":
         return True, "http 页面也能靠白名单放行，但长期仍建议上 https"

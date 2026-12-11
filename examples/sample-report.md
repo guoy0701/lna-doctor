@@ -1,6 +1,6 @@
 # lna-doctor 扫描报告
 
-- 版本 0.1.0，扫描文件 5 个，问题 24 处
+- 版本 0.1.1，扫描文件 5 个，问题 24 处
 - 页面来源：https://erp.example.com
 - 规则说明见 https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access
 
@@ -13,7 +13,7 @@
 | 注意 | LN020 | erp-print.html:19 | `fetch("http://192.168.1.50/api/status");` | 页面 https 时这条 http:// 请求会先被混合内容拦掉。加 {targetAddressSpace: 'local'}：fetch(url, {targetAddressSpace: 'local'})，用户允许后就能走 http。 |
 | 注意 | LN040 | erp-print.html:22 | `navigator.permissions.query({name: 'local-network-access'}).then(function (r) { console.log(r.state); });` | 改成先查 'loopback-network' / 'local-network'，并 try/catch；官方指南提醒老版本 Chrome 查旧名会让渲染进程崩溃。 |
 | 注意 | LN081 | fix-chrome.bat:3 | `reg add "HKLM\SOFTWARE\Policies\Google\Chrome" /v LocalNetworkAccessRestrictionsTemporaryOptOut /t REG_DWORD …` | Chromium 源码写明该策略“will be removed after M163”，2027-03-02 起不再生效；迁到 LocalNetworkAccessAllowedForUrls（139+）或 LoopbackNetworkAllowedForUrls（146+）。 |
-| 注意 | LN080 | fix-chrome.bat:5 | `start chrome --disable-features=LocalNetworkAccessChecks` | 这 4 个 flags 的到期版本是 Chrome 163，按 Chromium flag 到期规则 164（2027-03-02 稳定版）起默认失效。改用企业白名单：python lna_doctor.py policy --allow <你的网址>。 |
+| 注意 | LN083 | fix-chrome.bat:5 | `start chrome --disable-features=LocalNetworkAccessChecks` | 这是命令行开关，不是 chrome://flags：Chromium 的 flag 到期规则（docs/flag_expiry.md）写明不管命令行开关、对它们“no guarantees”，没有到期日，背后的功能开关代码一删就悄悄失效。改用企业白名单：python lna_doctor.py policy --allow <你的网址>。 |
 | 注意 | LN070 | nginx.conf:5 | `add_header Access-Control-Allow-Private-Network true;` | Private-Network 预检头是旧的 PNA 方案，Google 指南写明已弃用、从未作为拦截条件；加了不能解除 LNA 拦截。真正要做的是页面 https + 用户授权或企业白名单。 |
 | 注意 | LN060 | sw.js:4 | `e.respondWith(fetch('http://127.0.0.1:13528/status'));` | Service Worker / Shared Worker 不能触发授权弹窗，只有页面已获授权时才成功；把本地请求挪到页面主线程，或先在页面里请求一次拿到授权。 |
 | 提示 | LN001 | erp-print.html:6 | `<script src="http://localhost:8000/CLodopfuncs.js"></script>` | https 页面访问 loopback 地址：首次会弹“loopback-network（本机/设备上的应用）”授权，用户点了“阻止”就一直失败。企业电脑可下发白名单免弹窗。（看起来是C-Lodop 打印控件：C-Lodop 常见端口 8000/18000（http）、8443（https）；https 页面引 http://localhost:8000 不算混合内容，关键是页面本身要 https，并让用户在站点设置里允许“设备上的应用”或下发企业白名单） |
